@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date
 from starlette.concurrency import run_in_threadpool
 from .facility_events import subscribe
 from typing import Annotated, Literal
@@ -12,7 +13,7 @@ from .accounts import Email, FacilityCookie, Name, Phone, SessionCookie, passwor
 from .ai.facility_routes import nearest_node
 from .database import SessionLocal
 from .fleet import Latitude, Longitude, UnitType
-from .models import EmergencyReport, Facility, FacilityAlert, ReportResponse, User
+from .models import EmergencyReport, Facility, FacilityAlert, ReportResponse, User, UserProfile
 from .reports import private_response, require_user
 
 router = APIRouter(tags=["facilities"], dependencies=[Depends(private_response)])
@@ -107,11 +108,24 @@ def notification_batch(token, after, account):
         if facility.status != "approved":
             raise HTTPException(403, "Facility approval is required.")
         cursor = after if user.id == account else 0
-        ids = session.scalars(select(FacilityAlert.report_id).join(EmergencyReport).where(
-            FacilityAlert.facility_id == user.id, FacilityAlert.report_id > cursor,
-            FacilityAlert.acknowledged.is_(False), EmergencyReport.status != "resolved",
-        ).order_by(FacilityAlert.report_id).limit(50)).all()
-        return {"facility_id": user.id, "report_ids": ids}
+        rows = session.execute(
+            select(EmergencyReport, User, UserProfile)
+            .select_from(FacilityAlert)
+            .join(EmergencyReport, EmergencyReport.id == FacilityAlert.report_id)
+            .join(User, User.id == EmergencyReport.owner_id)
+            .outerjoin(UserProfile, UserProfile.user_id == User.id)
+            .where(FacilityAlert.facility_id == user.id, FacilityAlert.report_id > cursor,
+                   FacilityAlert.acknowledged.is_(False), EmergencyReport.status != "resolved")
+            .order_by(FacilityAlert.report_id).limit(50)
+        ).all()
+        today = date.today()
+        details = []
+        for report, reporter, profile in rows:
+            birth = profile.date_of_birth if profile else None
+            age = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day)) if birth else None
+            details.append({"id": report.id, "category": report.category, "description": report.description,
+                            "reporter_name": reporter.name, "reporter_age": age})
+        return {"facility_id": user.id, "report_ids": [report.id for report, _, _ in rows], "reports": details}
 
 
 @router.get("/facilities/notifications")
@@ -139,12 +153,27 @@ def inbox(token: FacilityCookie = None, offset: Offset = 0):
         result = {"facility": facility_view(facility, user), "alerts": [], "more": False}
         if facility.status != "approved":
             return result
-        rows = session.execute(select(FacilityAlert, EmergencyReport).join(EmergencyReport).where(
+        rows = session.execute(select(FacilityAlert, EmergencyReport, User, UserProfile).select_from(FacilityAlert)
+            .join(EmergencyReport, EmergencyReport.id == FacilityAlert.report_id)
+            .join(User, User.id == EmergencyReport.owner_id)
+            .outerjoin(UserProfile, UserProfile.user_id == User.id).where(
             FacilityAlert.facility_id == user.id,
         ).order_by(FacilityAlert.report_id.desc()).offset(offset).limit(21)).all()
-        for alert, report in rows[:20]:
+        today = date.today()
+        for alert, report, reporter, profile in rows[:20]:
+            birth = profile.date_of_birth if profile else None
+            age = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day)) if birth else None
             result["alerts"].append({
                 "id": report.id, "category": report.category, "priority": report.priority, "status": report.status,
+                "severity": report.severity, "reporter": {
+                    "name": reporter.name, "age": age, "phone": profile.phone if profile else None,
+                    "emergency_contact_name": profile.emergency_contact_name if profile else None,
+                    "emergency_contact_phone": profile.emergency_contact_phone if profile else None,
+                    "emergency_contact_relation": profile.emergency_contact_relation if profile else None,
+                    "blood_group": profile.blood_group if profile else None,
+                    "medical_history": profile.medical_history if profile else None,
+                    "disability": profile.disability if profile else None,
+                },
                 "description": report.description, "created_at": report.created_at, "affected_people": report.affected_people,
                 "immediate_danger": report.immediate_danger, "latitude": report.latitude, "longitude": report.longitude,
                 "distance_m": alert.distance_m, "route": alert.route, "acknowledged": alert.acknowledged,

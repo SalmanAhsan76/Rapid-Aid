@@ -10,6 +10,10 @@ import { type Facility, facilityTypes } from "./types";
 
 type Alert = MapReport & {
   priority: string; description: string; created_at: string; affected_people: number; immediate_danger: boolean;
+  severity: string;
+  reporter: {name: string; age: number | null; phone: string | null; emergency_contact_name: string | null;
+    emergency_contact_phone: string | null; emergency_contact_relation: string | null; blood_group: string | null;
+    medical_history: string | null; disability: string | null};
   acknowledged: boolean; distance_m: number; route: [number, number][];
 };
 
@@ -68,6 +72,16 @@ export default function FacilityInbox({ busy, message, onSignOut }: {busy: boole
         {data.alerts.map(alert => <article className="panel facility-card" key={alert.id}>
           <div className="facility-alert-head"><p className="simulation-label">Report #{alert.id} · {alert.priority} priority</p><time>{dateTime(alert.created_at)}</time></div>
           <h2>{categoryLabel(alert.category)}</h2><p>{alert.description}</p>
+          <dl className="station-details">
+            <div><dt>Reported by</dt><dd>{alert.reporter.name} · {alert.reporter.age === null ? "Age unavailable" : `${alert.reporter.age} years old`}</dd></div>
+            <div><dt>Reporter phone</dt><dd>{alert.reporter.phone || "Not provided"}</dd></div>
+            <div><dt>Reported severity</dt><dd>{alert.severity}</dd></div>
+            <div><dt>People affected</dt><dd>{alert.affected_people} · {alert.immediate_danger ? "Immediate danger" : "No immediate danger reported"}</dd></div>
+            {alert.reporter.emergency_contact_name && <div><dt>Emergency contact</dt><dd>{alert.reporter.emergency_contact_name} ({alert.reporter.emergency_contact_relation}) · {alert.reporter.emergency_contact_phone}</dd></div>}
+            {alert.reporter.blood_group && <div><dt>Blood group</dt><dd>{alert.reporter.blood_group}</dd></div>}
+            {alert.reporter.medical_history && <div><dt>Medical history</dt><dd>{alert.reporter.medical_history}</dd></div>}
+            {alert.reporter.disability && <div><dt>Accessibility needs</dt><dd>{alert.reporter.disability}</dd></div>}
+          </dl>
           <div className="facility-controls"><button className="button secondary" onClick={() => setOpen(open === alert.id ? undefined : alert.id)} aria-expanded={open === alert.id}>
             {open === alert.id ? "Hide route" : "View details and route"}</button>
             {alert.acknowledged ? <span>Acknowledged</span> : alert.status !== "resolved" && <button className="button primary" disabled={saving} onClick={() => acknowledge(alert.id)}>Acknowledge</button>}

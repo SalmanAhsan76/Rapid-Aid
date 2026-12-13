@@ -112,11 +112,20 @@ public final class ShiftService extends Service {
             facilityId = account;
             int delivered = getSharedPreferences("shift", 0).getInt("report-" + account, 0);
             org.json.JSONArray reports = cursor.getJSONArray("report_ids");
+            org.json.JSONArray details = cursor.optJSONArray("reports");
             for (int i = 0; i < reports.length() && !stopped; i++) {
                 int id = reports.getInt(i);
+                String summary = "Report #" + id + " · Open the incident inbox for details.";
+                if (details != null && i < details.length()) {
+                    JSONObject detail = details.getJSONObject(i);
+                    String name = detail.optString("reporter_name", "");
+                    String age = detail.isNull("reporter_age") ? "" : ", age " + detail.optInt("reporter_age");
+                    summary = name + age + " · " + detail.optString("description", "");
+                }
                 if (id <= delivered) continue;
                 Notification alert = new Notification.Builder(this, ALERTS).setSmallIcon(AppConfig.NOTICE_ICON)
-                    .setContentTitle("New Rapid AID assignment").setContentText("Report #" + id + " · Open the incident inbox for details.")
+                    .setContentTitle("New Rapid AID assignment #" + id).setContentText(summary)
+                    .setStyle(new Notification.BigTextStyle().bigText(summary))
                     .setContentIntent(inbox()).setAutoCancel(true).setOnlyAlertOnce(true)
                     .setVisibility(Notification.VISIBILITY_PRIVATE).build();
                 notifications.notify("facility-" + account, id, alert);

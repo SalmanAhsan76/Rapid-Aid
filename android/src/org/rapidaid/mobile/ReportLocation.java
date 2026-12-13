@@ -18,7 +18,7 @@ import org.json.JSONException;
 
 /** Request a foreground fix only when the reporter taps Use my location. */
 final class ReportLocation implements LocationListener {
-    static final int PERMISSION = 3;
+    static final int PERMISSION = 3, LOCATION_SETTINGS = 4;
     private final Activity activity;
     private final WebView web;
     private final LocationManager manager;
@@ -50,6 +50,23 @@ final class ReportLocation implements LocationListener {
     void locate() {
         if (requestId == null) return;
         if (!allowed()) { finish("blocked", null); return; }
+        if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                && !manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            new android.app.AlertDialog.Builder(activity)
+                .setTitle("Turn on device location")
+                .setMessage("Turn on location services to use your current location for the emergency report.")
+                .setPositiveButton("Open settings", (dialog, which) -> {
+                    try {
+                        activity.startActivityForResult(new android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS), LOCATION_SETTINGS);
+                    } catch (android.content.ActivityNotFoundException e) {
+                        finish("unavailable", null);
+                    }
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> finish("unavailable", null))
+                .setOnCancelListener(dialog -> finish("unavailable", null))
+                .show();
+            return;
+        }
         boolean listening = false;
         for (String provider : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
             try {
@@ -64,6 +81,12 @@ final class ReportLocation implements LocationListener {
             } catch (SecurityException | IllegalArgumentException ignored) { }
         }
         if (listening) handler.postDelayed(timeout, 20000);
+        else finish("unavailable", null);
+    }
+
+    void returnedFromSettings() {
+        if (manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                || manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) locate();
         else finish("unavailable", null);
     }
 

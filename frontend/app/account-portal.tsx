@@ -16,6 +16,7 @@ const accountFieldLabels: Record<string, string> = {
   email: "Email",
   password: "Password",
   birthplace: "Place of birth",
+  date_of_birth: "Date of birth",
   phone: "Phone number",
   emergency_contact_name: "Contact’s full name",
   emergency_contact_phone: "Contact’s phone number",
@@ -40,9 +41,13 @@ export function validationMessage(detail: unknown): string {
 async function accountRequest(path: string, payload?: object) {
   return fetch(`/api/account/${path}`, {
     cache: "no-store",
+    headers: {
+      ...(window.location.pathname.startsWith("/office") || window.location.pathname.startsWith("/operations")
+        ? {"X-Rapid-Portal": "staff"} : {}),
+      ...(payload ? {"Content-Type": "application/json"} : {}),
+    },
     ...(payload && {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
   });
@@ -77,7 +82,14 @@ export default function AccountPortal({ portal, officePage = "overview" }: { por
         if (!response.ok) return;
         const existing: Account = await response.json();
         if (!active || existing.role !== portal) return;
+        if ((existing.role === "admin" || existing.role === "operator") && !sessionStorage.getItem("rapid-office-session")) {
+          await accountRequest("logout", {});
+          return;
+        }
         setAccount(existing);
+        if ((existing.role === "admin" || existing.role === "operator") && navigator.userAgent.includes("RapidAidAndroid/2")) {
+          window.location.assign("rapidaid://office/start");
+        }
 
       })
       .catch(() => {
@@ -133,6 +145,10 @@ export default function AccountPortal({ portal, officePage = "overview" }: { por
         setNotice("Your account is ready. Sign in to continue.");
       } else {
         const signedIn: Account = await response.json();
+        if (signedIn.role === "admin" || signedIn.role === "operator") {
+          sessionStorage.setItem("rapid-office-session", "active");
+          if (navigator.userAgent.includes("RapidAidAndroid/2")) window.location.assign("rapidaid://office/start");
+        }
         setAccount(signedIn);
         setPromptLocation(!staff);
       }
@@ -149,6 +165,10 @@ export default function AccountPortal({ portal, officePage = "overview" }: { por
     try {
       const response = await accountRequest(portal === "facility" ? "logout?portal=facility" : "logout", {});
       if (!response.ok) throw new Error("Sign-out failed");
+      sessionStorage.removeItem("rapid-office-session");
+      if ((portal === "admin" || portal === "operator") && navigator.userAgent.includes("RapidAidAndroid/2")) {
+        window.location.assign("rapidaid://office/stop");
+      }
       setAccount(null);
       setPromptLocation(false);
     } catch {
@@ -253,6 +273,7 @@ function SignupFields() {
       <fieldset>
         <legend>Personal details</legend>
         <label>Full name<input name="name" autoComplete="name" maxLength={120} required /></label>
+        <label>Date of birth<input name="date_of_birth" type="date" autoComplete="bday" max={new Date().toISOString().slice(0, 10)} required /></label>
         <label>Place of birth<input name="birthplace" maxLength={120} required /></label>
         <CredentialsFields signup />
         <label>Phone number<input name="phone" type="tel" autoComplete="tel" minLength={7} maxLength={35} required /></label>

@@ -48,6 +48,9 @@ def upgrade(connection: Connection) -> None:
     if "registration_details" not in {row.name for row in connection.exec_driver_sql("PRAGMA table_info(facilities)")}:
         connection.exec_driver_sql("ALTER TABLE facilities ADD COLUMN registration_details JSON")
 
+    if "date_of_birth" not in {row.name for row in connection.exec_driver_sql("PRAGMA table_info(user_profiles)")}:
+        connection.exec_driver_sql("ALTER TABLE user_profiles ADD COLUMN date_of_birth DATE")
+
     # Seed once so later upgrades preserve names, positions and availability edited in Office.
     if connection.exec_driver_sql("PRAGMA user_version").scalar_one() < 1:
         connection.execute(insert(EmergencyUnit).on_conflict_do_nothing(index_elements=["name"]), [

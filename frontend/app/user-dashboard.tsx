@@ -311,6 +311,7 @@ export default function UserDashboard({ account, promptLocation, busy, message, 
 }
 
 type SavedProfile = {
+  date_of_birth: string | null;
   birthplace: string;
   phone: string;
   emergency_contact_name: string;
@@ -325,6 +326,21 @@ function Profile({ account }: { account: { name: string; email: string } }) {
   const [profile, setProfile] = useState<SavedProfile | null>(null);
   const [photo, setPhoto] = useState("");
   const [failed, setFailed] = useState(false);
+  const [birthError, setBirthError] = useState("");
+  async function saveBirthDate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = new FormData(event.currentTarget).get("date_of_birth");
+    try {
+      const response = await fetch("/api/account/profile/date-of-birth", {
+        method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({date_of_birth: value}),
+      });
+      if (!response.ok) throw new Error();
+      setProfile(current => current ? {...current, date_of_birth: String(value)} : current);
+      setBirthError("");
+    } catch {
+      setBirthError("Couldn’t save the date. Check it and try again.");
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -376,6 +392,7 @@ function Profile({ account }: { account: { name: string; email: string } }) {
           <div><dt>Email</dt><dd>{account.email}</dd></div>
           {profile && (
             <>
+              {profile.date_of_birth && <div><dt>Date of birth</dt><dd>{profile.date_of_birth}</dd></div>}
               <div><dt>Place of birth</dt><dd>{profile.birthplace}</dd></div>
               <div><dt>Phone</dt><dd>{profile.phone}</dd></div>
               <div><dt>Emergency contact</dt><dd>{profile.emergency_contact_name} ({profile.emergency_contact_relation})</dd></div>
@@ -386,6 +403,11 @@ function Profile({ account }: { account: { name: string; email: string } }) {
             </>
           )}
         </dl>
+        {profile && !profile.date_of_birth && <form className="account-form dashboard-panel" onSubmit={saveBirthDate}>
+          <label>Date of birth<input name="date_of_birth" type="date" max={new Date().toISOString().slice(0, 10)} required /></label>
+          {birthError && <p role="alert" className="form-error">{birthError}</p>}
+          <button className="button secondary" type="submit">Save date of birth</button>
+        </form>}
       </div>
     </section>
   );

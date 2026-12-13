@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, JSON, LargeBinary, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -69,6 +69,7 @@ class UserProfile(Base):
     __tablename__ = "user_profiles"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    date_of_birth: Mapped[date | None]
     birthplace: Mapped[str] = mapped_column(String(120))
     phone: Mapped[str] = mapped_column(String(35))
     emergency_contact_name: Mapped[str] = mapped_column(String(120))

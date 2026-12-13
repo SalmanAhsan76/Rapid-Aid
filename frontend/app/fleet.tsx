@@ -37,7 +37,7 @@ function UnitForm({ unit, area, onSaved, onCancel }: {
     try {
       const response = await fetch(unit ? `/api/units/${unit.id}` : "/api/units", {
         method: unit ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Rapid-Portal": "staff" },
         body: JSON.stringify(changes),
       });
       const result = await response.json();

@@ -34,7 +34,7 @@ public final class PortalActivity extends Activity {
     private ReportLocation reportLocation;
     private LinearLayout offline;
     private ValueCallback<Uri[]> fileCallback;
-    private boolean takingPhoto, resumed, pendingAutoStart;
+    private boolean takingPhoto, resumed, pendingAutoStart, officeSession;
     private String retryUrl;
 
     @Override public void onCreate(Bundle state) {
@@ -77,6 +77,8 @@ public final class PortalActivity extends Activity {
                 if (request.isForMainFrame() && "rapidaid".equals(uri.getScheme()) && view.getUrl() != null && local(Uri.parse(view.getUrl()))) {
                     if (!AppConfig.FACILITY && "location".equals(uri.getHost())) {
                         reportLocation.request(uri.getQueryParameter("id"));
+                    } else if ("office".equals(uri.getHost())) {
+                        officeSession = "/start".equals(uri.getPath());
                     } else if (AppConfig.FACILITY && "alerts".equals(uri.getHost())) {
                         if ("/enable".equals(uri.getPath())) {
                             pendingAutoStart = true;
@@ -246,6 +248,10 @@ public final class PortalActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == ReportLocation.LOCATION_SETTINGS && reportLocation != null) {
+            reportLocation.returnedFromSettings();
+            return;
+        }
         if (code != PHOTO || fileCallback == null) return;
         Uri uri = null;
         if (result == RESULT_OK) {
@@ -268,6 +274,10 @@ public final class PortalActivity extends Activity {
     @Override protected void onPause() { resumed = false; super.onPause(); CookieManager.getInstance().flush(); }
     @Override protected void onDestroy() {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
+        if (officeSession && !isChangingConfigurations()) {
+            CookieManager.getInstance().setCookie(AppConfig.ORIGIN, "rapid_aid_staff_session=; Max-Age=0; Path=/");
+            CookieManager.getInstance().flush();
+        }
         if (reportLocation != null) reportLocation.cancel();
         web.destroy();
         super.onDestroy();

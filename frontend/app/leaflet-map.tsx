@@ -45,6 +45,75 @@ function RouteBounds({ positions }: { positions: LatLngTuple[] }) {
   return null;
 }
 
+type AddressLabel = { id: string; latitude: number; longitude: number; text: string };
+
+function MapDetails() {
+  const map = useMap();
+  const [labels, setLabels] = useState<AddressLabel[]>([]);
+  const [status, setStatus] = useState("");
+  const [loading, setLoading] = useState(false);
+  const center = map.getCenter();
+  const [view, setView] = useState({latitude: center.lat, longitude: center.lng, zoom: map.getZoom()});
+  const controller = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    function update() {
+      const point = map.getCenter();
+      setView({latitude: point.lat, longitude: point.lng, zoom: map.getZoom()});
+      setLabels([]);
+      setStatus("");
+      controller.current?.abort();
+      setLoading(false);
+    }
+    map.on("moveend", update);
+    return () => { controller.current?.abort(); map.off("moveend", update); };
+  }, [map]);
+
+  async function loadAddresses() {
+    if (map.getZoom() < 17) { setStatus("Zoom in further to load address labels."); return; }
+    const bounds = map.getBounds();
+    const box = [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()].map(n => n.toFixed(5)).join(",");
+    const query = `[out:json][timeout:12];(nwr["addr:housenumber"](${box});way["highway"]["name"](${box}););out center 500;`;
+    const request = new AbortController();
+    controller.current = request;
+    setLoading(true);
+    setStatus("");
+    try {
+      const response = await fetch(`https://overpass.private.coffee/api/interpreter?data=${encodeURIComponent(query)}`, {signal: request.signal});
+      if (!response.ok) throw new Error();
+      const data: {elements: {type: string; id: number; lat?: number; lon?: number; center?: {lat: number; lon: number}; tags?: Record<string, string>}[]} = await response.json();
+      if (request.signal.aborted) return;
+      const found = data.elements.flatMap(element => {
+        const latitude = element.lat ?? element.center?.lat, longitude = element.lon ?? element.center?.lon;
+        const text = element.tags?.["addr:housenumber"] || element.tags?.name;
+        return latitude !== undefined && longitude !== undefined && text
+          ? [{id: `${element.type}-${element.id}`, latitude, longitude, text}] : [];
+      });
+      setLabels(found);
+      setStatus(found.length ? "Showing available OpenStreetMap address and street labels." : "No address labels are mapped in this view.");
+    } catch {
+      if (!request.signal.aborted) setStatus("Address labels are unavailable. Try again when connected to the internet.");
+    } finally {
+      if (!request.signal.aborted) setLoading(false);
+    }
+  }
+
+  return <>
+    <div className="map-detail-controls">
+      <button type="button" disabled={loading} onClick={loadAddresses}>{loading ? "Loading labels…" : "Show address labels"}</button>
+      <a href={`https://www.google.com/maps/@?api=1&map_action=map&center=${view.latitude},${view.longitude}&zoom=${Math.min(21, Math.max(17, view.zoom))}`}
+        rel="noreferrer">Open in Google Maps</a>
+    </div>
+    {labels.map(label => {
+      const element = document.createElement("span");
+      element.textContent = label.text;
+      return <Marker key={label.id} position={[label.latitude, label.longitude]} interactive={false}
+        icon={divIcon({className: "map-address-label", html: element, iconSize: undefined})} />;
+    })}
+    {status && <div className="map-detail-status" role="status">{status}</div>}
+  </>;
+}
+
 function CityNavigation() {
   const map = useMap();
   const controls = useRef<HTMLDivElement>(null);
@@ -83,6 +152,7 @@ export default function LeafletMap({ area, point, facilityPoint, route, onPick, 
         {!route && <CityNavigation />}
         <Rectangle bounds={[[area.south, area.west], [area.north, area.east]]}
           interactive={false} pathOptions={{ color: "#035c60", weight: 2, dashArray: "6 4", fillOpacity: 0.035 }} />
+        <MapDetails />
         <MapInteraction focus={route ? undefined : point ?? selectedReport} onPick={onPick} />
         {route && <><Polyline positions={route} pathOptions={{color: "#136ba1", weight: 5}} />
           <RouteBounds positions={route} /></>}

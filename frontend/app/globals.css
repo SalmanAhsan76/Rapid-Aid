@@ -795,3 +795,11 @@ a.secondary:hover { background: var(--interactive); }
   .home-actions button, .inbox-totals > div { padding: .8rem; }
 }
 .response-banner .map-credit { display: inline-block; margin-top: .8rem; font-size: .7rem; color: #c3ddd1; text-decoration: underline; }
+
+.map-detail-controls { position: absolute; z-index: 800; bottom: 1.5rem; left: .5rem; display: flex; gap: .35rem; flex-wrap: wrap; }
+.map-detail-controls button, .map-detail-controls a { background: var(--surface); color: var(--ink); padding: .45rem .6rem;
+  border: 1px solid var(--control-border); border-radius: .4rem; font: 650 .8rem/1.2 system-ui, sans-serif; cursor: pointer; }
+.map-detail-status { position: absolute; z-index: 800; bottom: 4.2rem; left: .5rem; right: .5rem; width: fit-content;
+  background: var(--surface); color: var(--ink); border-radius: .4rem; padding: .4rem .6rem; font-size: .8rem; }
+.map-address-label { white-space: nowrap; color: #243c35; font: bold 11px/1.1 system-ui, sans-serif;
+  text-shadow: -1px -1px 2px white, 1px 1px 2px white, 1px -1px 2px white, -1px 1px 2px white; }

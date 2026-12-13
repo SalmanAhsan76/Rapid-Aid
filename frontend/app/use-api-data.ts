@@ -12,7 +12,10 @@ export function useApiData<T>(path: string | null, revision = 0, refreshMs = 0) 
       if (loading || controller.signal.aborted) return;
       loading = true;
       try {
-        const response = await fetch(endpoint, { cache: "no-store", signal: controller.signal });
+        const staff = window.location.pathname.startsWith("/office") || window.location.pathname.startsWith("/operations");
+        const response = await fetch(endpoint, {
+          cache: "no-store", signal: controller.signal, headers: staff ? {"X-Rapid-Portal": "staff"} : {},
+        });
         if (!response.ok) throw new Error(response.status === 401 ? "Your session has expired. Sign in again." : "Couldn’t load this data. Refresh and try again.");
         const data: T = await response.json();
         if (!controller.signal.aborted) setRequest({ path: endpoint, revision, data });

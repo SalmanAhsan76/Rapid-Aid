@@ -28,12 +28,15 @@ export default function BrowserAlerts({ facilityId }: { facilityId: number }) {
           });
           if (response.status === 401 || response.status === 403) return;
           if (!response.ok) throw new Error();
-          const batch: {facility_id: number; report_ids: number[]} = await response.json();
+          const batch: {facility_id: number; report_ids: number[]; reports: {id: number; reporter_name: string; reporter_age: number | null; description: string}[]} = await response.json();
           if (batch.facility_id !== facilityId || controller.signal.aborted) return;
           for (const id of batch.report_ids) {
             if (controller.signal.aborted) return;
-            await worker.showNotification("New Rapid AID assignment", {
-              body: `Report #${id} · Open the facility inbox for details.`, tag: `rapid-aid-${facilityId}-${id}`,
+            const report = batch.reports.find(item => item.id === id);
+            const age = report?.reporter_age == null ? "" : `, age ${report.reporter_age}`;
+            await worker.showNotification(`New Rapid AID assignment #${id}`, {
+              body: report ? `${report.reporter_name}${age} · ${report.description}` : "Open the incident inbox for details.",
+              tag: `rapid-aid-${facilityId}-${id}`,
             });
             after = id;
             localStorage.setItem(key, String(id));

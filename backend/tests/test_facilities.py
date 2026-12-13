@@ -1,4 +1,5 @@
 from tempfile import TemporaryDirectory
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
@@ -10,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from app import accounts, facilities, reports
 from app.database import Base
 from app.main import app
-from app.models import User
+from app.models import User, UserProfile
 
 
 class FacilityTests(TestCase):
@@ -25,13 +26,37 @@ class FacilityTests(TestCase):
         self.password = "fictional-simulation-password"
         with sessions.begin() as session:
             for role in ("admin", "public"):
-                session.add(User(role=role, name=role, email=role + "@example.test",
-                                 password_hash=accounts.password_hasher.hash(self.password)))
+                user = User(role=role, name=role, email=role + "@example.test",
+                            password_hash=accounts.password_hasher.hash(self.password))
+                session.add(user)
+                session.flush()
+                if role == "public":
+                    session.add(UserProfile(user_id=user.id, date_of_birth=date(2000, 1, 1), birthplace="City",
+                                            phone="0515550100", emergency_contact_name="Contact",
+                                            emergency_contact_phone="0515550101", emergency_contact_relation="Sibling"))
         self.client = self.enterContext(TestClient(app))
 
     def login(self, role, email):
         response = self.client.post("/auth/login", json={"portal": role, "email": email, "password": self.password})
         self.assertEqual(response.status_code, 200, response.text)
+
+    def test_session_cookie_lifetimes_and_birth_date_update(self):
+        response = self.client.post("/auth/login", json={"portal": "public", "email": "public@example.test", "password": self.password})
+        self.assertIn(f"Max-Age={accounts.persistent_session_seconds}", response.headers["set-cookie"])
+        response = self.client.get("/auth/me")
+        self.assertIn(f"Max-Age={accounts.persistent_session_seconds}", response.headers["set-cookie"])
+        response = self.client.patch("/auth/profile/date-of-birth", json={"date_of_birth": "2001-05-06"})
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(self.client.get("/auth/profile").json()["date_of_birth"], "2001-05-06")
+        response = self.client.patch("/auth/profile/date-of-birth", json={"date_of_birth": str(date.today() + timedelta(days=1))})
+        self.assertEqual(response.status_code, 422)
+        response = self.client.post("/auth/login", json={"portal": "admin", "email": "admin@example.test", "password": self.password})
+        self.assertNotIn("Max-Age", response.headers["set-cookie"])
+        self.assertEqual(self.client.get("/auth/me").json()["role"], "public")
+        self.assertEqual(self.client.get("/auth/me", headers={"X-Rapid-Portal": "staff"}).json()["role"], "admin")
+        self.client.post("/auth/logout", headers={"X-Rapid-Portal": "staff"})
+        self.assertEqual(self.client.get("/auth/me").json()["role"], "public")
+        self.assertEqual(self.client.get("/auth/me", headers={"X-Rapid-Portal": "staff"}).status_code, 401)
 
     def test_registration_approval_cross_city_alert_and_acknowledgement(self):
         application = {"kind": "ambulance", "email": "station@example.test", "name": "Example facility",
@@ -63,10 +88,18 @@ class FacilityTests(TestCase):
         report_id = report.json()["id"]
         inbox = self.client.get("/facilities/inbox").json()
         self.assertEqual(self.client.get(cursor).json(), {"facility_id": facility_id, "latest_id": report_id})
-        self.assertEqual(self.client.get(events).json()["report_ids"], [report_id])
+        notification = self.client.get(events).json()
+        self.assertEqual(notification["report_ids"], [report_id])
+        self.assertEqual(notification["reports"][0]["reporter_name"], "public")
+        self.assertEqual(notification["reports"][0]["description"], incident["description"])
         self.assertEqual(self.client.get(events, params={"account":facility_id, "after":report_id}).json()["report_ids"], [])
         alert, = inbox["alerts"]
         self.assertEqual(alert["id"], report_id)
+        self.assertEqual(alert["severity"], "high")
+        self.assertEqual(alert["reporter"]["name"], "public")
+        self.assertEqual(alert["reporter"]["phone"], "0515550100")
+        today = date.today()
+        self.assertEqual(alert["reporter"]["age"], today.year - 2000 - ((today.month, today.day) < (1, 1)))
         self.assertGreater(len(alert["route"]), 2)
         self.assertGreater(alert["distance_m"], 10000)
         ack = f"/facilities/alerts/{report_id}/acknowledge"
@@ -88,4 +121,4 @@ class FacilityTests(TestCase):
         self.assertEqual(self.client.get("/facilities/inbox").status_code, 401)
         self.assertEqual(self.client.get(cursor).status_code, 401)
         self.assertEqual(self.client.get(events).status_code, 401)
-        self.assertEqual(self.client.get("/auth/me").json()["role"], "admin")
+        self.assertEqual(self.client.get("/auth/me", headers={"X-Rapid-Portal": "staff"}).json()["role"], "admin")
