@@ -14,11 +14,14 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
-    email: Mapped[str] = mapped_column(String(254, collation="NOCASE"), unique=True)
+    email: Mapped[str] = mapped_column(String(254).with_variant(String(254, collation="NOCASE"), "sqlite"), unique=True)
     password_hash: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(String(16), server_default="public")
-    active: Mapped[bool] = mapped_column(server_default=text("1"))
+    active: Mapped[bool] = mapped_column(server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.current_timestamp())
+
+
+Index("users_email_lower", func.lower(User.email), unique=True).ddl_if(dialect="postgresql")
 
 
 class EmergencyReport(Base):
@@ -115,7 +118,7 @@ class EmergencyUnit(Base):
     latitude: Mapped[float]
     longitude: Mapped[float]
     status: Mapped[str] = mapped_column(String(16), server_default="available")
-    active: Mapped[bool] = mapped_column(server_default=text("1"))
+    active: Mapped[bool] = mapped_column(server_default=text("true"))
     speed_kmh: Mapped[float] = mapped_column(server_default=text("40"))
 
 
@@ -124,7 +127,8 @@ class Dispatch(Base):
     __table_args__ = (
         CheckConstraint("status IN ('assigned', 'en_route', 'arrived', 'completed', 'cancelled')", name="valid_dispatch_status"),
         Index("one_active_dispatch_per_unit", "unit_id", unique=True,
-              sqlite_where=text("status IN ('assigned', 'en_route', 'arrived')")),
+              sqlite_where=text("status IN ('assigned', 'en_route', 'arrived')"),
+              postgresql_where=text("status IN ('assigned', 'en_route', 'arrived')")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -156,4 +160,4 @@ class FacilityAlert(Base):
     report_id: Mapped[int] = mapped_column(ForeignKey("emergency_reports.id"), primary_key=True)
     distance_m: Mapped[float]
     route: Mapped[list] = mapped_column(JSON)
-    acknowledged: Mapped[bool] = mapped_column(server_default=text("0"))
+    acknowledged: Mapped[bool] = mapped_column(server_default=text("false"))

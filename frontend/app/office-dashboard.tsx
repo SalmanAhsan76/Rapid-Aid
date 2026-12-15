@@ -30,7 +30,7 @@ type UserDetails = {
   } | null;
 };
 type Overview = {
-  api: string; database: string; sqlite_version: string; users: number; reports: number; pending: number; resolved: number;
+  api: string; database: string; database_version?: string; sqlite_version: string | null; users: number; reports: number; pending: number; resolved: number;
 };
 type List<T> = { items: T[]; more: boolean };
 
@@ -97,7 +97,7 @@ function OfficeOverview() {
             <dl className="office-details">
               <div><dt>API</dt><dd>{data.api} · Responding</dd></div>
               <div><dt>Database</dt><dd>{data.database} · Connected</dd></div>
-              <div><dt>SQLite version</dt><dd>{data.sqlite_version}</dd></div>
+              <div><dt>{data.database} version</dt><dd>{data.database_version ?? data.sqlite_version}</dd></div>
             </dl>
           </section>
         </>

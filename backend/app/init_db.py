@@ -1,6 +1,7 @@
-"""Initialize and upgrade the local SQLite database."""
+"""Initialize PostgreSQL or upgrade an existing local SQLite database."""
 
-from sqlalchemy import Table, or_, select
+from sqlalchemy import Table, inspect, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.engine import Connection
 
@@ -51,9 +52,14 @@ def upgrade(connection: Connection) -> None:
     if "date_of_birth" not in {row.name for row in connection.exec_driver_sql("PRAGMA table_info(user_profiles)")}:
         connection.exec_driver_sql("ALTER TABLE user_profiles ADD COLUMN date_of_birth DATE")
 
-    # Seed once so later upgrades preserve names, positions and availability edited in Office.
-    if connection.exec_driver_sql("PRAGMA user_version").scalar_one() < 1:
-        connection.execute(insert(EmergencyUnit).on_conflict_do_nothing(index_elements=["name"]), [
+    seed_and_assess(connection, connection.exec_driver_sql("PRAGMA user_version").scalar_one() < 1)
+
+
+def seed_and_assess(connection: Connection, seed: bool) -> None:
+    reports = EmergencyReport.__table__
+    if seed:
+        dialect_insert = pg_insert if connection.dialect.name == "postgresql" else insert
+        connection.execute(dialect_insert(EmergencyUnit).on_conflict_do_nothing(index_elements=["name"]), [
             {"name": "AMB-01", "unit_type": "ambulance", "latitude": 33.653, "longitude": 72.998},
             {"name": "FIRE-01", "unit_type": "fire_truck", "latitude": 33.646, "longitude": 73.010},
             {"name": "RES-01", "unit_type": "rescue", "latitude": 33.640, "longitude": 72.987},
@@ -67,7 +73,8 @@ def upgrade(connection: Connection) -> None:
             {"name": "RES-03", "unit_type": "rescue", "latitude": 33.649, "longitude": 72.977},
             {"name": "POL-02", "unit_type": "police", "latitude": 33.634, "longitude": 73.009},
         ])
-        connection.exec_driver_sql("PRAGMA user_version = 1")
+        if connection.dialect.name == "sqlite":
+            connection.exec_driver_sql("PRAGMA user_version = 1")
 
     unassessed = connection.execute(
         select(
@@ -90,6 +97,15 @@ def upgrade(connection: Connection) -> None:
 
 
 def main() -> None:
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            # Serialize concurrent cold starts, including overlapping Render deployments.
+            connection.exec_driver_sql("SELECT pg_advisory_xact_lock(723184602)")
+            seed = not inspect(connection).has_table(EmergencyUnit.__tablename__)
+            Base.metadata.create_all(connection)
+            seed_and_assess(connection, seed)
+        print("PostgreSQL initialized.")
+        return
     with engine.connect() as connection:
         # Keep child references pointed at the permanent table name during a rebuild.
         connection.exec_driver_sql("PRAGMA foreign_keys = OFF")

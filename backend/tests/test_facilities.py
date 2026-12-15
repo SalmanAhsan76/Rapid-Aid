@@ -5,7 +5,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from db_support import isolated_engine
 from sqlalchemy.orm import sessionmaker
 
 from app import accounts, facilities, reports
@@ -17,8 +17,7 @@ from app.models import User, UserProfile
 class FacilityTests(TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
-        engine = create_engine("sqlite:///" + str(Path(directory) / "test.sqlite3"))
-        self.addCleanup(engine.dispose)
+        engine = isolated_engine(self, "sqlite:///" + str(Path(directory) / "test.sqlite3"))
         Base.metadata.create_all(engine)
         sessions = sessionmaker(engine)
         for module in (accounts, facilities, reports):
@@ -39,6 +38,15 @@ class FacilityTests(TestCase):
     def login(self, role, email):
         response = self.client.post("/auth/login", json={"portal": role, "email": email, "password": self.password})
         self.assertEqual(response.status_code, 200, response.text)
+
+    def test_admin_database_version(self):
+        self.login("admin", "admin@example.test")
+        overview = self.client.get("/office/overview")
+        self.assertEqual(overview.status_code, 200)
+        data = overview.json()
+        self.assertIn(data["database"], ("SQLite", "PostgreSQL"))
+        self.assertTrue(data["database_version"])
+        self.assertEqual(data["users"], 1)
 
     def test_session_cookie_lifetimes_and_birth_date_update(self):
         response = self.client.post("/auth/login", json={"portal": "public", "email": "public@example.test", "password": self.password})

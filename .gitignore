@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 .venv/
+.hosted-venv/
 venv/
 __pycache__/
 .pytest_cache/
@@ -16,6 +17,8 @@ next-env.d.ts
 *.tsbuildinfo
 
 .phone-qa/
+Rapid-Aid-Deployment.zip
+*.dump
 *.jks
 *.keystore
 *.p12

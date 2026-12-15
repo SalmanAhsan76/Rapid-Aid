@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import create_engine, select, update
+from sqlalchemy import select, update
+from db_support import isolated_engine
 from sqlalchemy.orm import sessionmaker
 
 from app import fleet, init_db
@@ -15,10 +16,9 @@ from app.models import AccountSession, Dispatch, EmergencyReport, EmergencyUnit,
 
 class FleetTests(TestCase):
     def setUp(self):
-        self.engine = create_engine("sqlite://")
-        self.addCleanup(self.engine.dispose)
-        with self.engine.begin() as connection:
-            init_db.upgrade(connection)
+        self.engine = isolated_engine(self, "sqlite://")
+        with patch.object(init_db, "engine", self.engine):
+            init_db.main()
         self.sessions = sessionmaker(bind=self.engine)
         self.enterContext(patch.object(fleet, "SessionLocal", self.sessions))
         with self.sessions.begin() as session:
@@ -30,6 +30,17 @@ class FleetTests(TestCase):
         self.payload = dict(name=" DEMO-1 ", unit_type="rescue", latitude=33.654, longitude=73.001)
 
     def test_seed_upgrade_preserves_edits_and_does_not_recreate_renamed_units(self):
+        if self.engine.dialect.name == "postgresql":
+            with self.engine.begin() as connection:
+                connection.execute(update(EmergencyUnit).where(EmergencyUnit.name == "AMB-01").values(name="Clinic"))
+            with patch.object(init_db, "engine", self.engine):
+                init_db.main()
+            with self.sessions() as session:
+                names = session.scalars(select(EmergencyUnit.name)).all()
+                self.assertEqual(len(names), 12)
+                self.assertIn("Clinic", names)
+                self.assertNotIn("AMB-01", names)
+            return
         with self.engine.begin() as connection:
             # Reproduce the four-unit database created by step 8.
             connection.exec_driver_sql("DELETE FROM emergency_units WHERE name NOT LIKE '%-01'")

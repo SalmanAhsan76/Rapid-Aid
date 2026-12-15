@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .accounts import Email, FacilityCookie, Name, Phone, SessionCookie, password_hasher
 from .ai.facility_routes import nearest_node
-from .database import SessionLocal
+from .database import SessionLocal, duplicate_email
 from .fleet import Latitude, Longitude, UnitType
 from .models import EmergencyReport, Facility, FacilityAlert, ReportResponse, User, UserProfile
 from .reports import private_response, require_user
@@ -54,7 +54,7 @@ def register(data: Application):
             session.flush()
             session.add(Facility(user_id=user.id, **data.model_dump(exclude={"name", "email", "password"})))
     except IntegrityError as exc:
-        if "users.email" in str(exc.orig):
+        if duplicate_email(exc):
             raise HTTPException(409, "An account already uses this email.") from exc
         raise
     return {"status": "pending"}

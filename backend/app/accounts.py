@@ -15,7 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .database import SessionLocal
+from .database import SessionLocal, duplicate_email
 from .models import AccountSession, ProfilePhoto, User, UserProfile
 
 router = APIRouter(prefix="/auth", tags=["accounts"])
@@ -136,7 +136,7 @@ def register(data: Registration) -> None:
             session.add(UserProfile(user_id=user.id, **profile))
             session.add(ProfilePhoto(user_id=user.id, jpeg=photo))
     except IntegrityError as exc:
-        if str(exc.orig) == "UNIQUE constraint failed: users.email":
+        if duplicate_email(exc):
             raise HTTPException(status_code=409, detail="An account already uses this email.") from exc
         raise
 

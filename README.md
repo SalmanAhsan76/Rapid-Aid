@@ -10,7 +10,11 @@ Use Python 3.11 or later, Node.js LTS, npm, and Git. Start FastAPI using the [ba
 - [Draft API contract](docs/api-contract.md)
 - [Frontend setup](frontend/README.md)
 
-## Public deployment
+## Vercel, Render and Neon
+
+Follow the [hosted demo setup](docs/hosted-demo.md) to deploy the frontend on Vercel and the API on Render with Neon PostgreSQL. For an existing SQLite database, read the optional transfer step **before** creating the Render service.
+
+## Self-hosted Docker Compose deployment
 
 Read the [release and recovery checklist](docs/deployment-review.md) before launch. Compose creates an encrypted backup before upgrading an existing database and runs a daily backup service. Export the recovery key and archives separately to protected off-host storage. APKs are distributed separately.
 

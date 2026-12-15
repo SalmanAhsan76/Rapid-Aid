@@ -3,7 +3,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine
+from db_support import isolated_engine
 from sqlalchemy.orm import sessionmaker
 
 from app import fleet, reports
@@ -15,8 +15,7 @@ from app.models import AccountSession, User
 
 class ReportHistoryTests(TestCase):
     def setUp(self):
-        engine = create_engine("sqlite://")
-        self.addCleanup(engine.dispose)
+        engine = isolated_engine(self, "sqlite://")
         Base.metadata.create_all(engine)
         sessions = sessionmaker(bind=engine)
         self.enterContext(patch.object(reports, "SessionLocal", sessions))

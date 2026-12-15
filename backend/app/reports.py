@@ -169,10 +169,14 @@ def overview(token: SessionCookie = None) -> dict:
         reports = dict(session.execute(
             select(EmergencyReport.status, func.count()).group_by(EmergencyReport.status)
         ).all())
+        sqlite = session.get_bind().dialect.name == "sqlite"
+        version = (session.scalar(select(func.sqlite_version())) if sqlite
+                   else session.scalar(select(func.current_setting("server_version"))))
         return {
             "api": "FastAPI",
-            "database": "SQLite",
-            "sqlite_version": session.scalar(select(func.sqlite_version())),
+            "database": "SQLite" if sqlite else "PostgreSQL",
+            "database_version": version,
+            "sqlite_version": version if sqlite else None,
             "users": session.scalar(select(func.count()).select_from(User).where(User.role == "public")),
             "reports": sum(reports.values()),
             "pending": reports.get("pending", 0),

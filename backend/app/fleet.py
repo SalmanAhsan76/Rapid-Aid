@@ -110,9 +110,11 @@ def create_unit(data: UnitCreate, token: SessionCookie = None) -> UnitView:
 def patch_unit(unit_id: int, data: UnitPatch, token: SessionCookie = None) -> UnitView:
     with SessionLocal.begin() as session:
         # Serialize dispatch reservations and fleet edits before inspecting either state.
-        session.execute(text("BEGIN IMMEDIATE"))
+        sqlite = session.get_bind().dialect.name == "sqlite"
+        if sqlite:
+            session.execute(text("BEGIN IMMEDIATE"))
         require_user(session, token, "admin")
-        unit = session.get(EmergencyUnit, unit_id)
+        unit = session.get(EmergencyUnit, unit_id, with_for_update=not sqlite)
         if unit is None:
             raise HTTPException(404, "Unit not found.")
         changes = data.model_dump(exclude_unset=True)
