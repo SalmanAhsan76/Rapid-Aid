@@ -20,7 +20,7 @@ def run(*args):
     subprocess.run(list(map(str, args)), check=True)
 
 
-def build(kind, origin, tools, platform, jdk, keystore, output):
+def build(kind, origin, tools, platform, jdk, keystore, signing, output):
     facility = kind == "facility"
     package = "org.rapidaid." + kind
     name = "Rapid AID Facility" if facility else "Rapid AID User"
@@ -72,15 +72,16 @@ def build(kind, origin, tools, platform, jdk, keystore, output):
             "-d", classes, *sorted((HERE / "src").rglob("*.java")), *sorted(gen.rglob("*.java")))
         code = temp / "classes.jar"
         run(jdk / "jar", "cf", code, "-C", classes, ".")
-        run(tools / "d8", "--min-api", "26", "--lib", platform, "--output", temp, code)
+        run(tools / ("d8.bat" if os.name == "nt" else "d8"), "--min-api", "26", "--lib", platform, "--output", temp, code)
         with ZipFile(unsigned, "a") as archive:
             archive.write(temp / "classes.dex", "classes.dex")
         aligned = temp / "aligned.apk"
         run(tools / "zipalign", "-f", "4", unsigned, aligned)
         signed = temp / f"rapid-aid-{kind}.apk"
-        run(tools / "apksigner", "sign", "--ks", keystore, "--ks-key-alias", "rapid-aid-test",
-            "--ks-pass", "pass:android", "--v4-signing-enabled", "false", "--out", signed, aligned)
-        run(tools / "apksigner", "verify", "--verbose", signed)
+        signer = tools / ("apksigner.bat" if os.name == "nt" else "apksigner")
+        run(signer, "sign", "--ks", keystore, *signing,
+            "--v4-signing-enabled", "false", "--out", signed, aligned)
+        run(signer, "verify", "--verbose", "--print-certs", signed)
         run(tools / "zipalign", "-c", "4", signed)
         output.mkdir(parents=True, exist_ok=True)
         shutil.copy2(signed, output / signed.name)
@@ -91,7 +92,7 @@ def normalize_origin(value):
         url = urlsplit(value)
         host = url.hostname
         port = url.port
-        if (not host or url.username is not None or url.password is not None
+        if (not host or port == 0 or url.username is not None or url.password is not None
                 or url.path not in ("", "/") or url.query or url.fragment
                 or "?" in value or "#" in value or not port and url.netloc.endswith(":")):
             raise ValueError("Invalid origin")
@@ -123,26 +124,51 @@ def normalize_origin(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local", action="store_true", help="Use the development key, allow LAN HTTP")
     parser.add_argument("origin", help="HTTPS origin or LAN origin, e.g. https://rapid.example.com")
     args = parser.parse_args()
     try:
         origin = normalize_origin(args.origin)
     except ValueError as exc:
         parser.error(str(exc))
+    keydir = HERE / ".signing"
+    test_key = keydir / "test.jks"
+    if args.local:
+        keystore = test_key
+        signing = ["--ks-key-alias", "rapid-aid-test", "--ks-pass", "pass:android"]
+        output = HERE / "local-apks"
+    else:
+        if not origin.startswith("https://"):
+            parser.error("Release builds require HTTPS. Use --local for LAN testing.")
+        for name in ("RAPID_AID_KEYSTORE", "RAPID_AID_KEY_ALIAS", "RAPID_AID_STORE_PASSWORD"):
+            if not os.getenv(name):
+                parser.error(f"Release builds require {name}")
+        keystore = Path(os.environ["RAPID_AID_KEYSTORE"]).expanduser().resolve()
+        alias = os.environ["RAPID_AID_KEY_ALIAS"]
+        if (not keystore.is_file() or keystore.is_relative_to(HERE.parent)
+                or alias.lower() == "rapid-aid-test" or os.environ["RAPID_AID_STORE_PASSWORD"] == "android"):
+            parser.error("Use a dedicated release keystore outside the project and private credentials.")
+        signing = ["--ks-key-alias", alias, "--ks-pass", "env:RAPID_AID_STORE_PASSWORD"]
+        if os.getenv("RAPID_AID_KEY_PASSWORD"):
+            signing.extend(["--key-pass", "env:RAPID_AID_KEY_PASSWORD"])
+        output = HERE / "release-apks"
     sdk = Path(os.environ["ANDROID_HOME"])
     tools = sdk / "build-tools/35.0.0"
     platform = sdk / "platforms/android-35/android.jar"
     jdk = Path(os.environ["JAVA_HOME"]) / "bin"
-    keydir = HERE / ".signing"
-    keydir.mkdir(mode=0o700, exist_ok=True)
-    keystore = keydir / "test.jks"
-    if not keystore.exists():
+    if args.local and not keystore.exists():
+        keydir.mkdir(mode=0o700, exist_ok=True)
         run(jdk / "keytool", "-genkeypair", "-alias", "rapid-aid-test", "-keystore", keystore,
             "-storepass", "android", "-keypass", "android", "-keyalg", "RSA", "-keysize", "3072",
             "-validity", "3650", "-dname", "CN=Rapid AID Local Test")
         keystore.chmod(0o600)
-    for kind in ["user", "facility"]:
-        build(kind, origin, tools, platform, jdk, keystore, HERE.parent / "frontend/public/downloads")
+    with TemporaryDirectory() as staging:
+        for kind in ["user", "facility"]:
+            build(kind, origin, tools, platform, jdk, keystore, signing, Path(staging))
+        output.mkdir(exist_ok=True)
+        for apk in Path(staging).glob("*.apk"):
+            shutil.copy2(apk, output / apk.name)
+    print(f"Built both packages for {origin} in {output}")
 
 
 if __name__ == "__main__":

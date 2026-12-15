@@ -2,3 +2,8 @@ node_modules
 .next
 .env*
 !.env.example
+**/*.apk
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.pem

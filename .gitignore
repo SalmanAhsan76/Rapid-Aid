@@ -16,3 +16,9 @@ next-env.d.ts
 *.tsbuildinfo
 
 .phone-qa/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.cms
+frontend/public/downloads/*.apk

@@ -20,7 +20,8 @@ class DatabaseUpgradeTests(TestCase):
         self.check_upgrade(legacy_reports=False, broken_response_key=True)
 
     def check_upgrade(self, *, legacy_reports: bool, broken_response_key: bool) -> None:
-        with TemporaryDirectory() as directory:
+        with self.subTest(legacy_reports=legacy_reports):
+            directory = self.enterContext(TemporaryDirectory())
             database = Path(directory) / "test.sqlite3"
             engine = create_engine(f"sqlite:///{database}")
 
