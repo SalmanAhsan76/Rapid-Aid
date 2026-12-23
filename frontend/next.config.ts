@@ -16,7 +16,9 @@ const config: NextConfig = {
       { source: "/api/account/:path*", destination: `${apiUrl}/auth/:path*` },
       { source: "/api/office/:path*", destination: `${apiUrl}/office/:path*` },
       { source: "/api/map/:path*", destination: `${apiUrl}/map/:path*` },
+      { source: "/api/units", destination: `${apiUrl}/units` },
       { source: "/api/units/:path*", destination: `${apiUrl}/units/:path*` },
+      { source: "/api/emergencies", destination: `${apiUrl}/emergencies` },
       { source: "/api/emergencies/:path*", destination: `${apiUrl}/emergencies/:path*` },
     ];
   },
