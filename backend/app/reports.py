@@ -5,11 +5,12 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import case, delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .accounts import PublicProfile, SessionCookie, signed_in_user
+from .accounts import Email, Name, PublicProfile, SessionCookie, password_hasher, signed_in_user
 from .ai.priority_engine import PriorityDecision, Severity, assess_priority
-from .database import SessionLocal
+from .database import SessionLocal, duplicate_email
 from .facility_events import assigned
 from .facility_assignments import assign_facilities
 from .map_area import DEMO_AREA, EAST, NORTH, SOUTH, WEST
@@ -77,6 +78,15 @@ class OfficeUser(BaseModel):
     email: str
     active: bool
     created_at: datetime
+
+
+class OperatorPassword(BaseModel):
+    password: Annotated[str, StringConstraints(min_length=12, max_length=128)]
+
+
+class OperatorRegistration(OperatorPassword):
+    name: Name
+    email: Email
 
 
 def require_user(session: Session, token: str | None, *roles: str) -> User:
@@ -199,6 +209,55 @@ def list_users(
             users = users.where(User.name.icontains(query, autoescape=True) | User.email.icontains(query, autoescape=True))
         rows = session.scalars(users.order_by(User.id.desc()).offset(offset).limit(21)).all()
         return {"items": [OfficeUser.model_validate(user, from_attributes=True) for user in rows[:20]], "more": len(rows) > 20}
+
+
+@office_router.get("/operators")
+def list_operators(offset: Annotated[int, Field(ge=0)] = 0, token: SessionCookie = None) -> dict:
+    with SessionLocal() as session:
+        require_user(session, token, "admin")
+        rows = session.scalars(select(User).where(User.role == "operator", User.active.is_(True))
+                               .order_by(User.id.desc()).offset(offset).limit(21)).all()
+        return {"items": [OfficeUser.model_validate(user, from_attributes=True) for user in rows[:20]], "more": len(rows) > 20}
+
+
+@office_router.post("/operators", status_code=201)
+def create_operator(data: OperatorRegistration, token: SessionCookie = None) -> OfficeUser:
+    try:
+        with SessionLocal.begin() as session:
+            require_user(session, token, "admin")
+            user = User(name=data.name, email=data.email, role="operator",
+                        password_hash=password_hasher.hash(data.password))
+            session.add(user)
+            session.flush()
+            return OfficeUser.model_validate(user, from_attributes=True)
+    except IntegrityError as exc:
+        if duplicate_email(exc):
+            raise HTTPException(409, "An account already uses this email.") from exc
+        raise
+
+
+@office_router.post("/operators/{user_id}/reset-password", status_code=204)
+def reset_operator_password(user_id: int, data: OperatorPassword, token: SessionCookie = None) -> None:
+    with SessionLocal.begin() as session:
+        require_user(session, token, "admin")
+        changed = session.execute(update(User).where(
+            User.id == user_id, User.role == "operator", User.active.is_(True),
+        ).values(password_hash=password_hasher.hash(data.password)))
+        if changed.rowcount != 1:
+            raise HTTPException(404, "Active operator not found.")
+        session.execute(delete(AccountSession).where(AccountSession.user_id == user_id))
+
+
+@office_router.post("/operators/{user_id}/remove", status_code=204)
+def remove_operator(user_id: int, token: SessionCookie = None) -> None:
+    with SessionLocal.begin() as session:
+        require_user(session, token, "admin")
+        changed = session.execute(update(User).where(
+            User.id == user_id, User.role == "operator", User.active.is_(True),
+        ).values(active=False, email=f"removed-{uuid4().hex}@invalid.invalid", password_hash="removed"))
+        if changed.rowcount != 1:
+            raise HTTPException(404, "Active operator not found.")
+        session.execute(delete(AccountSession).where(AccountSession.user_id == user_id))
 
 
 @office_router.get("/users/{user_id}")

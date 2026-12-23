@@ -7,7 +7,7 @@ from db_support import isolated_engine
 from sqlalchemy.orm import sessionmaker
 
 from app import fleet, reports
-from app.accounts import token_digest
+from app.accounts import password_hasher, token_digest
 from app.database import Base
 from app.map_area import EAST, NORTH, SOUTH, WEST
 from app.models import AccountSession, User
@@ -60,6 +60,42 @@ class ReportHistoryTests(TestCase):
         with reports.SessionLocal.begin() as db:
             self.assertIsNone(db.get(AccountSession, token_digest("owner")))
             db.add(User(name="New account", email="owner@example.test", password_hash="unused"))
+
+    def test_only_admin_can_manage_operators(self):
+        registration = reports.OperatorRegistration(name="New Operator", email="new@example.test", password="initial-password")
+        for token in (None, "owner", "operator"):
+            with self.assertRaises(HTTPException):
+                reports.create_operator(registration, token)
+            with self.assertRaises(HTTPException):
+                reports.list_operators(token=token)
+        created = reports.create_operator(registration, "admin")
+        self.assertEqual(created.email, registration.email)
+        with self.assertRaises(HTTPException) as duplicate:
+            reports.create_operator(registration, "admin")
+        self.assertEqual(duplicate.exception.status_code, 409)
+        with reports.SessionLocal.begin() as db:
+            user = db.get(User, created.id)
+            self.assertEqual(user.role, "operator")
+            self.assertTrue(password_hasher.verify(user.password_hash, registration.password))
+            db.add(AccountSession(token_hash=token_digest("new"), user_id=created.id, expires_at=int(time()) + 600))
+        reset = reports.OperatorPassword(password="replacement-password")
+        with self.assertRaises(HTTPException):
+            reports.reset_operator_password(created.id, reset, "operator")
+        reports.reset_operator_password(created.id, reset, "admin")
+        with reports.SessionLocal.begin() as db:
+            self.assertTrue(password_hasher.verify(db.get(User, created.id).password_hash, reset.password))
+            self.assertIsNone(db.get(AccountSession, token_digest("new")))
+        with self.assertRaises(HTTPException):
+            reports.remove_operator(created.id, "owner")
+        original_operator = next(row for row in reports.list_operators(token="admin")["items"] if row.name == "operator")
+        report_id = self.submit("owner")
+        reports.respond(report_id, reports.ReportUpdate(status="under_review", note="Reviewed"), "operator")
+        reports.remove_operator(original_operator.id, "admin")
+        self.assertEqual(reports.report_details(report_id, "admin")["responses"][0]["author"], "operator")
+        self.assertEqual([row.id for row in reports.list_operators(token="admin")["items"]], [created.id])
+        with self.assertRaises(HTTPException) as denied:
+            reports.remove_operator(1, "admin")
+        self.assertEqual(denied.exception.status_code, 404)
 
     def test_map_boundary_and_saved_operator_coordinates(self):
         for latitude, longitude in [(SOUTH, WEST), (NORTH, EAST), (33.649721, 72.99914)]:

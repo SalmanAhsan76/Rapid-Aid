@@ -2,6 +2,7 @@
 
 import FacilityApplications from "./facilities/applications";
 import Fleet from "./fleet";
+import ManageOperators from "./manage-operators";
 import IncidentMap from "./incident-map";
 import type { MapArea, MapReport, MapUnit } from "./incident-map";
 import Link from "next/link";
@@ -10,7 +11,7 @@ import { useApiData } from "./use-api-data";
 import { useState } from "react";
 import type { FormEvent } from "react";
 
-export type OfficePage = "overview" | "reports" | "fleet" | "facilities";
+export type OfficePage = "overview" | "reports" | "fleet" | "facilities" | "operators";
 type ReportStatus = "pending" | "under_review" | "dispatched" | "resolved";
 type Person = { id: number; name: string; email: string; active: boolean; created_at: string };
 type Report = MapReport & {
@@ -56,6 +57,7 @@ export default function OfficeDashboard({ page, operator, account, busy, message
           {!operator && <Link href="/office" aria-current={page === "overview" ? "page" : undefined}>Overview</Link>}
           <Link href={operator ? "/operations" : "/office/reports"} aria-current={page === "reports" ? "page" : undefined}>Emergency reports</Link>
           {!operator && <Link href="/office/facilities" aria-current={page === "facilities" ? "page" : undefined}>Facilities</Link>}
+          {!operator && <Link href="/office/operators" aria-current={page === "operators" ? "page" : undefined}>Manage Operators</Link>}
           <Link href={operator ? "/operations/fleet" : "/office/fleet"} aria-current={page === "fleet" ? "page" : undefined}>Fleet</Link>
         </nav>
         <div className="office-account">
@@ -67,6 +69,7 @@ export default function OfficeDashboard({ page, operator, account, busy, message
         {message && <p className="form-error" role="alert">{message}</p>}
         {page === "overview" && <OfficeOverview />}
         {page === "facilities" && !operator && <FacilityApplications />}
+        {page === "operators" && !operator && <ManageOperators />}
         {page === "reports" && <OfficeReports operator={operator} />}
         {page === "fleet" && <Fleet operator={operator} />}
       </div>
