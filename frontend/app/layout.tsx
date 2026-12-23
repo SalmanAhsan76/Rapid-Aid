@@ -26,6 +26,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <span className="brand-mark" aria-hidden="true">+</span>
               Rapid AID
             </Link>
+            <Link className="home-navigation" href="/">← Back to home</Link>
           </div>
         </header>
         {children}

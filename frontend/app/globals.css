@@ -38,7 +38,20 @@ body { min-height: 100dvh; }
 .header-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
   min-height: 4rem;
+}
+
+.home-navigation {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .brand {
