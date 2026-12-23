@@ -5,3 +5,4 @@ __pycache__
 *.db
 .env*
 tests
+app/data/routing-v1.zip

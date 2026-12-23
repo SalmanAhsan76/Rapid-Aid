@@ -26,9 +26,15 @@ export default function RegisterFacility() {
       const response = await fetch("/api/facilities/register", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
-      if (!response.ok) throw new Error(validationMessage((await response.json()).detail));
+      const result = await response.json().catch(() => null);
+      if (response.status !== 201 || result?.status !== "pending") {
+        setError(result?.detail && response.status < 500
+          ? validationMessage(result.detail)
+          : `Registration could not be confirmed (HTTP ${response.status}). Check with the office before submitting again.`);
+        return;
+      }
       setDone(true);
-    } catch (err) { setError(err instanceof Error ? err.message : "Registration failed. Please try again."); }
+    } catch { setError("Connection interrupted. Check with the office before submitting again."); }
     finally { setBusy(false); }
   }
 

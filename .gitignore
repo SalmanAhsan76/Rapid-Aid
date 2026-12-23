@@ -24,4 +24,5 @@ Rapid-Aid-Deployment.zip
 *.p12
 *.pem
 *.cms
+backend/app/data/routing-v1.zip
 frontend/public/downloads/*.apk
