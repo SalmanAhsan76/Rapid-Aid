@@ -214,10 +214,9 @@ export default function AccountPortal({ portal, officePage = "overview" }: { por
         </button>
       </form>
       {portal === "facility" ? <p className="switch-mode"><Link href="/facilities/register">Register a facility</Link></p> : staff ? (
-        <nav className="switch-mode actions" aria-label="Staff sign-in navigation">
-          <Link href="/">← Back to home</Link>
+        <p className="switch-mode">
           <Link href={operator ? "/office" : "/operations"}>{operator ? "Office sign-in" : "Operator sign-in"}</Link>
-        </nav>
+        </p>
       ) : (
         <p className="switch-mode">
           {signup ? "Already have an account? " : "New to Rapid AID? "}
