@@ -1,9 +1,10 @@
 from datetime import datetime
+from uuid import uuid4
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from .accounts import PublicProfile, SessionCookie, signed_in_user
@@ -12,7 +13,7 @@ from .database import SessionLocal
 from .facility_events import assigned
 from .facility_assignments import assign_facilities
 from .map_area import DEMO_AREA, EAST, NORTH, SOUTH, WEST
-from .models import EmergencyReport, ReportResponse, User, UserProfile
+from .models import AccountSession, EmergencyReport, ProfilePhoto, ReportResponse, User, UserProfile
 
 ReportStatus = Literal["pending", "under_review", "dispatched", "resolved"]
 Category = Literal["medical", "fire", "collapse", "security", "accident", "flood", "wild_animal"]
@@ -177,7 +178,7 @@ def overview(token: SessionCookie = None) -> dict:
             "database": "SQLite" if sqlite else "PostgreSQL",
             "database_version": version,
             "sqlite_version": version if sqlite else None,
-            "users": session.scalar(select(func.count()).select_from(User).where(User.role == "public")),
+            "users": session.scalar(select(func.count()).select_from(User).where(User.role == "public", User.active.is_(True))),
             "reports": sum(reports.values()),
             "pending": reports.get("pending", 0),
             "resolved": reports.get("resolved", 0),
@@ -192,7 +193,7 @@ def list_users(
 ) -> dict:
     with SessionLocal() as session:
         require_user(session, token, "admin")
-        users = select(User).where(User.role == "public")
+        users = select(User).where(User.role == "public", User.active.is_(True))
         if search.strip():
             query = search.strip()
             users = users.where(User.name.icontains(query, autoescape=True) | User.email.icontains(query, autoescape=True))
@@ -205,13 +206,32 @@ def user_details(user_id: int, token: SessionCookie = None) -> dict:
     with SessionLocal() as session:
         require_user(session, token, "admin")
         user = session.get(User, user_id)
-        if user is None or user.role != "public":
+        if user is None or user.role != "public" or not user.active:
             raise HTTPException(status_code=404, detail="User not found.")
         profile = session.get(UserProfile, user_id)
         return {
             "user": OfficeUser.model_validate(user, from_attributes=True),
             "profile": PublicProfile.model_validate(profile, from_attributes=True) if profile else None,
         }
+
+
+@office_router.post("/users/{user_id}/remove", status_code=204)
+def remove_user(user_id: int, token: SessionCookie = None) -> None:
+    with SessionLocal.begin() as session:
+        require_user(session, token, "admin")
+        removed = session.execute(update(User).where(
+            User.id == user_id, User.role == "public", User.active.is_(True),
+        ).values(active=False, email=f"removed-{uuid4().hex}@invalid.invalid",
+                 password_hash="removed"))
+        if removed.rowcount != 1:
+            raise HTTPException(404, "Active user not found.")
+        session.execute(delete(AccountSession).where(AccountSession.user_id == user_id))
+        session.execute(delete(ProfilePhoto).where(ProfilePhoto.user_id == user_id))
+        has_reports = session.scalar(select(EmergencyReport.id).where(
+            EmergencyReport.owner_id == user_id).limit(1)) is not None
+        if not has_reports:
+            session.execute(delete(UserProfile).where(UserProfile.user_id == user_id))
+            session.execute(update(User).where(User.id == user_id).values(name="Removed user"))
 
 
 @office_router.get("/reports")

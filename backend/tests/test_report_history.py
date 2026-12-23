@@ -45,6 +45,22 @@ class ReportHistoryTests(TestCase):
                 reports.history_detail(report_id, "owner")
             self.assertEqual((caught.exception.status_code, caught.exception.detail), (404, "Report not found."))
 
+    def test_admin_can_remove_public_account_and_preserve_reports(self):
+        owner_id = next(row.id for row in reports.list_users(token="admin")["items"] if row.name == "owner")
+        report_id = self.submit("owner")
+        for token in (None, "owner", "operator"):
+            with self.assertRaises(HTTPException):
+                reports.remove_user(owner_id, token)
+        reports.remove_user(owner_id, "admin")
+        self.assertEqual([row.name for row in reports.list_users(token="admin")["items"]], ["other"])
+        self.assertEqual(reports.overview(token="admin")["users"], 1)
+        self.assertEqual(reports.report_details(report_id, "operator")["reporter"].name, "owner")
+        with self.assertRaises(HTTPException):
+            reports.report_history(token="owner")
+        with reports.SessionLocal.begin() as db:
+            self.assertIsNone(db.get(AccountSession, token_digest("owner")))
+            db.add(User(name="New account", email="owner@example.test", password_hash="unused"))
+
     def test_map_boundary_and_saved_operator_coordinates(self):
         for latitude, longitude in [(SOUTH, WEST), (NORTH, EAST), (33.649721, 72.99914)]:
             data = reports.ReportInput(category="medical", severity="low", description="Map test",

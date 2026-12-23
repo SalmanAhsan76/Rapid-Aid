@@ -75,7 +75,8 @@ export default function OfficeDashboard({ page, operator, account, busy, message
 }
 
 function OfficeOverview() {
-  const overview = useApiData<Overview>("/api/office/overview", 0, 15_000);
+  const [revision, setRevision] = useState(0);
+  const overview = useApiData<Overview>("/api/office/overview", revision, 15_000);
   const data = overview?.data;
   return (
     <>
@@ -102,7 +103,7 @@ function OfficeOverview() {
           </section>
         </>
       )}
-      <UserDirectory />
+      <UserDirectory onChanged={() => setRevision(value => value + 1)} />
     </>
   );
 }
@@ -118,13 +119,42 @@ function Pagination({ offset, more, onChange }: { offset: number; more: boolean;
   );
 }
 
-function UserDirectory() {
+function UserDirectory({ onChanged }: { onChanged: () => void }) {
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
-  const people = useApiData<List<Person>>(`/api/office/users?offset=${offset}&search=${encodeURIComponent(search)}`);
+  const [revision, setRevision] = useState(0);
+  const [removing, setRemoving] = useState(false);
+  const [removalMessage, setRemovalMessage] = useState("");
+  const [removalError, setRemovalError] = useState("");
+  const people = useApiData<List<Person>>(`/api/office/users?offset=${offset}&search=${encodeURIComponent(search)}`, revision);
   const details = useApiData<UserDetails>(selected === null ? null : `/api/office/users/${selected}`);
   const person = details?.data;
+
+  async function removeUser(user: Person) {
+    if (removing || !window.confirm(`Remove ${user.name} (${user.email})? Their login and sessions will be disabled and existing incident history will be preserved.`)) return;
+    setRemoving(true);
+    setRemovalError("");
+    setRemovalMessage("");
+    try {
+      const response = await fetch(`/api/office/users/${user.id}/remove`, {
+        method: "POST", headers: { "X-Rapid-Portal": "staff" },
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(typeof result?.detail === "string" ? result.detail : "Unable to remove this account.");
+      }
+      setSelected(null);
+      setOffset(0);
+      setRevision(value => value + 1);
+      onChanged();
+      setRemovalMessage("User account removed.");
+    } catch (error) {
+      setRemovalError(error instanceof Error ? error.message : "Unable to remove this account.");
+    } finally {
+      setRemoving(false);
+    }
+  }
 
   return (
     <section className="panel office-section">
@@ -141,6 +171,8 @@ function UserDirectory() {
           <button className="button secondary" type="submit">Search</button>
         </form>
       </div>
+      {removalMessage && <p className="form-notice" role="status">{removalMessage}</p>}
+      {removalError && <p className="form-error" role="alert">{removalError}</p>}
       {!people && <p role="status">Loading users…</p>}
       {people?.error && <p className="form-error" role="alert">{people.error}</p>}
       {people?.data && (
@@ -148,11 +180,12 @@ function UserDirectory() {
           {people.data.items.length === 0 ? <p className="panel-copy">No matching users.</p> : (
             <div className="office-table-wrap">
               <table className="office-table">
-                <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Account</th><th scope="col">Joined</th></tr></thead>
+                <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Account</th><th scope="col">Joined</th><th scope="col">Actions</th></tr></thead>
                 <tbody>{people.data.items.map((user) => (
                   <tr key={user.id}>
                     <td><button className="office-inline-link" type="button" onClick={() => setSelected(user.id)}>{user.name}</button></td>
                     <td>{user.email}</td><td>{user.active ? "Active" : "Inactive"}</td><td>{dateTime(user.created_at)}</td>
+                    <td><button type="button" className="button secondary" disabled={removing} onClick={() => void removeUser(user)}>Remove account</button></td>
                   </tr>
                 ))}</tbody>
               </table>
